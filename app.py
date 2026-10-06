@@ -92,7 +92,6 @@ with st.sidebar:
     st.success("LLM Business Agent: Connected (Local Ollama)")
 
     st.markdown("---")
-    # Dropdown to select model easily without typing errors & speed control
     model_input = st.sidebar.selectbox(
         "Local LLM Model",
         ["phi3", "llama3.1", "llama3:8b", "gemma:2b"],
@@ -151,9 +150,8 @@ if uploaded_file is not None:
             """
             <div class="insight-box">
                 <b>🛠️ How to Handle Missing Values (Imputation Strategy):</b><br>
-                • <b>Numeric Columns:</b> Fill using median <code>df['col'].fillna(df['col'].median(), inplace=True)</code>.<br>
-                • <b>Categorical Columns:</b> Fill using the mode or label as 'Unknown'.<br>
-                • <b>Drop Threshold:</b> If >50% data is missing, drop the column.
+                • <b>Numeric Columns:</b> Fill using median.<br>
+                • <b>Categorical Columns:</b> Fill using the mode or label as 'Unknown'.
             </div>
             """,
             unsafe_allow_html=True,
@@ -172,96 +170,83 @@ if uploaded_file is not None:
 
     st.subheader("📈 2. Visual Analytics & Category Comparisons")
 
-    if (
-        "transaction_qty" in df.columns
-        and "unit_price" in df.columns
-        and "total_revenue" not in df.columns
-    ):
-        df["total_revenue"] = df["transaction_qty"] * df["unit_price"]
-
     col_chart1, col_chart2 = st.columns(2)
 
     with col_chart1:
-        if "product_category" in df.columns and "total_revenue" in df.columns:
-            cat_df = (
-                df.groupby("product_category")["total_revenue"]
-                .sum()
-                .reset_index()
-                .sort_values(by="total_revenue", ascending=False)
-            )
-
-            fig1 = px.bar(
-                cat_df,
-                x="product_category",
-                y="total_revenue",
-                title="<b>Revenue Contribution by Category</b>",
-                color="total_revenue",
+        # Generic check for Zomato / standard datasets
+        if "rate" in df.columns and "votes" in df.columns:
+            # Clean rate column if it has strings like '3.9/5'
+            if df['rate'].dtype == object:
+                df['clean_rate'] = pd.to_numeric(df['rate'].astype(str).str.split('/').str[0].str.strip(), errors='coerce')
+            else:
+                df['clean_rate'] = df['rate']
+                
+            fig1 = px.scatter(
+                df,
+                x="votes",
+                y="clean_rate",
+                title="<b>Votes vs Rating Analysis</b>",
+                color="clean_rate",
                 color_continuous_scale="Blues",
-                labels={
-                    "product_category": "Product Category",
-                    "total_revenue": "Revenue ($)",
-                },
+                labels={"votes": "Votes", "clean_rate": "Rating"},
             )
             fig1.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
-                xaxis_tickangle=-45,
                 margin=dict(b=80),
             )
             st.plotly_chart(fig1, use_container_width=True)
-
-            top_cat = cat_df.iloc[0]["product_category"]
             st.markdown(
-                f"""
+                """
                 <div class="insight-box">
-                    <b>📌 Bundle Advisory:</b> Pair <b>'{top_cat}'</b> with slower categories to cross-sell and increase ticket size.
+                    <b>📌 Advisory:</b> Higher votes generally correlate with stable restaurant ratings. Use this for market positioning.
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+        elif "product_category" in df.columns and "total_revenue" in df.columns:
+            cat_df = df.groupby("product_category")["total_revenue"].sum().reset_index().sort_values(by="total_revenue", ascending=False)
+            fig1 = px.bar(cat_df, x="product_category", y="total_revenue", title="<b>Revenue Contribution by Category</b>", color="total_revenue", color_continuous_scale="Blues")
+            fig1.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", xaxis_tickangle=-45)
+            st.plotly_chart(fig1, use_container_width=True)
+        else:
+            st.info("Visual Analytics columns not matched. Showing general data preview distribution instead.")
+            numeric_cols = df.select_dtypes(include=['number']).columns
+            if len(numeric_cols) >= 2:
+                fig_gen = px.histogram(df, x=numeric_cols[0], title=f"<b>Distribution of {numeric_cols[0]}</b>")
+                fig_gen.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
+                st.plotly_chart(fig_gen, use_container_width=True)
 
     with col_chart2:
-        if "product_detail" in df.columns and "transaction_qty" in df.columns:
-            top_prod = (
-                df.groupby("product_detail")["transaction_qty"]
-                .sum()
-                .reset_index()
-                .sort_values(by="transaction_qty", ascending=False)
-                .head(8)
-            )
-
-            fig2 = px.bar(
-                top_prod,
-                x="transaction_qty",
-                y="product_detail",
-                orientation="h",
-                title="<b>Top 8 Products by Volume</b>",
-                color="transaction_qty",
-                color_continuous_scale="Viridis",
-                labels={
-                    "transaction_qty": "Quantity Sold",
-                    "product_detail": "Product Name",
-                },
+        if "approx_cost_for_two_people" in df.columns:
+            fig2 = px.box(
+                df,
+                y="approx_cost_for_two_people",
+                title="<b>Cost for Two Distribution</b>",
+                color_discrete_sequence=["#38bdf8"]
             )
             fig2.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
-                yaxis=dict(autorange="reversed"),
                 margin=dict(l=120),
             )
             st.plotly_chart(fig2, use_container_width=True)
-
-            top_p_name = top_prod.iloc[0]["product_detail"]
             st.markdown(
-                f"""
+                """
                 <div class="insight-box">
-                    <b>📌 Inventory Tip:</b> <b>'{top_p_name}'</b> drives high volume. Use it as an anchor item in your bundles.
+                    <b>📌 Pricing Tip:</b> Monitor median cost ranges to optimize offerings and target segments effectively.
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+        else:
+            numeric_cols = df.select_dtypes(include=['number']).columns
+            if len(numeric_cols) >= 2:
+                fig_gen2 = px.box(df, y=numeric_cols[1], title=f"<b>Spread of {numeric_cols[1]}</b>")
+                fig_gen2.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
+                st.plotly_chart(fig_gen2, use_container_width=True)
 
     st.divider()
 
@@ -272,11 +257,10 @@ if uploaded_file is not None:
     if generate_btn:
         with st.spinner("🧠 Local AI Agent is generating executive recommendations..."):
             try:
-                # Optimized data summary for fast generation
                 data_summary = df.describe().to_string()
                 prompt = f"""
                 You are an expert Chief Business Intelligence Officer. 
-                Analyze the following dataset summary and provide 3 high-impact executive strategic recommendations for business growth, bottleneck reduction, and cross-selling:
+                Analyze the following dataset summary and provide 3 high-impact executive strategic recommendations for business growth, bottleneck reduction, and market positioning:
                 
                 {data_summary}
                 
@@ -307,7 +291,7 @@ if uploaded_file is not None:
     st.divider()
 
     st.subheader("💬 4. Ask CoginAI Agent")
-    st.caption("Ask questions about product bundling, stock risk reduction, or revenue growth.")
+    st.caption("Ask questions about market pricing, trends, or revenue growth.")
 
     if "messages" not in st.session_state:
         st.session_state.messages = []
@@ -316,7 +300,7 @@ if uploaded_file is not None:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    if user_query := st.chat_input("e.g., Which two products should we bundle together?"):
+    if user_query := st.chat_input("e.g., What is the average cost for two people?"):
         st.session_state.messages.append({"role": "user", "content": user_query})
         with st.chat_message("user"):
             st.markdown(user_query)
@@ -340,4 +324,4 @@ if uploaded_file is not None:
                     st.error(f"Error: {ex}")
 
 else:
-    st.info("👈 Please upload a dataset in the sidebar to launch the system.")
+     st.info("👈 Please upload a dataset in the sidebar to launch the system.")
