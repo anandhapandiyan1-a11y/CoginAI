@@ -2,6 +2,7 @@ import os
 from dotenv import load_dotenv
 import pandas as pd
 from google import genai
+from core.response_utils import clean_markdown, normalize_currency_output
 
 load_dotenv()
 
@@ -81,7 +82,7 @@ def analyze_with_gemini(df: pd.DataFrame, api_key: str = None) -> str:
             model="gemini-1.5-flash",
             contents=prompt,
         )
-        return response.text
+        return normalize_currency_output(clean_markdown(response.text), df)
 
     except Exception as e:
         return f"❌ **Error generating AI analysis**: {str(e)}"

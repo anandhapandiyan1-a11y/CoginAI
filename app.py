@@ -6,12 +6,13 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-from openai import OpenAI  # Ollama-வுக்கு OpenAI compatible client பயன்படுத்துகிறோம்
 
 load_dotenv()
 
 # Custom Core Parser Module
 from core.parser import DataParser
+from core.response_utils import clean_markdown, normalize_currency_output
+from agents.business_agent import BusinessAgent
 
 st.set_page_config(
     page_title="CoginAI - Autonomous Business Intelligence System",
@@ -62,12 +63,6 @@ def load_and_cache_data(file_bytes, filename):
     parser = DataParser(buffer)
     parser.filename = filename
     return parser.load_data()
-
-# Connect to Local Ollama Instance via OpenAI compatibility layer
-client = OpenAI(
-    base_url="http://localhost:11434/v1",
-    api_key="ollama", # Ollama doesn't require a real API key
-)
 
 st.markdown(
     '<div class="main-title">CoginAI: Autonomous Data & BI System</div>',
@@ -255,26 +250,15 @@ if uploaded_file is not None:
     generate_btn = st.button("Generate Executive Analysis")
 
     if generate_btn:
-        with st.spinner("🧠 Local AI Agent is generating executive recommendations..."):
+        with st.status("Analyzing dataset columns and KPIs...", expanded=True) as status:
             try:
-                data_summary = df.describe().to_string()
-                prompt = f"""
-                You are an expert Chief Business Intelligence Officer. 
-                Analyze the following dataset summary and provide 3 high-impact executive strategic recommendations for business growth, bottleneck reduction, and market positioning:
-                
-                {data_summary}
-                
-                Keep it professional, structured with bullet points, and actionable.
-                """
-                
-                completion = client.chat.completions.create(
-                    model=model_input,
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0.7,
-                    max_tokens=256
-                )
-                agent_summary = completion.choices[0].message.content
-                
+                status.write("Analyzing columns...")
+                agent = BusinessAgent(local_model=model_input)
+                status.write("Generating executive insights...")
+                agent_summary = agent.generate_strategic_analysis(df)
+                agent_summary = normalize_currency_output(clean_markdown(agent_summary), df)
+                status.update(label="Executive analysis complete", state="complete")
+
                 st.markdown(
                     f"""
                     <div style="background-color: #f8fafc; color: #0f172a; padding: 28px; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 10px rgba(2,6,23,0.06);">
@@ -284,7 +268,8 @@ if uploaded_file is not None:
                     unsafe_allow_html=True,
                 )
             except Exception as e:
-                st.error(f"Unable to invoke Local Ollama Agent. Make sure Ollama is running in the background (`ollama serve`). Error details: {e}")
+                status.update(label="Analysis could not complete", state="error")
+                st.error(f"Unable to invoke the Local Ollama Agent. Make sure Ollama is running (`ollama serve`). Error details: {e}")
     else:
         st.info("Click 'Generate Executive Analysis' to run the local AI agent.")
 
@@ -306,22 +291,21 @@ if uploaded_file is not None:
             st.markdown(user_query)
 
         with st.chat_message("assistant"):
-            with st.spinner("CoginAI Local Agent is thinking..."):
-                chat_context = f"Dataset summary columns: {list(df.columns)}. User question: {user_query}"
-                try:
-                    response = client.chat.completions.create(
-                        model=model_input,
-                        messages=[{"role": "user", "content": chat_context}],
-                        temperature=0.5,
-                        max_tokens=300
-                    )
-                    chat_response = response.choices[0].message.content
-                    st.markdown(chat_response)
-                    st.session_state.messages.append(
-                        {"role": "assistant", "content": chat_response}
-                    )
-                except Exception as ex:
-                    st.error(f"Error: {ex}")
+            status_placeholder = st.empty()
+            status_placeholder.caption("Analyzing dataset columns...")
+            try:
+                agent = BusinessAgent(local_model=model_input)
+                status_placeholder.caption("Calculating verified metrics...")
+                chat_response = agent.answer_user_query(df, user_query)
+                chat_response = normalize_currency_output(clean_markdown(chat_response), df)
+                status_placeholder.empty()
+                st.markdown(chat_response)
+                st.session_state.messages.append(
+                    {"role": "assistant", "content": chat_response}
+                )
+            except Exception as ex:
+                status_placeholder.empty()
+                st.error(f"Error: {ex}")
 
 else:
      st.info("👈 Please upload a dataset in the sidebar to launch the system.")
